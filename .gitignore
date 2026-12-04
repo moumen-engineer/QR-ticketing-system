@@ -6,9 +6,3 @@ __pycache__/
 # Virtual environments
 venv/
 .venv/
-
-# Database
-db.sqlite3
-
-# Environment variables
-.env
