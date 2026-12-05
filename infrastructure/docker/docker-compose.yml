@@ -52,11 +52,13 @@ services:
       context: ../../backend/booking_service
       dockerfile: Dockerfile
 
+    command: python manage.py runserver 0.0.0.0:8000
+
     restart: unless-stopped
 
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
-      DEBUG: "False"
+      DEBUG: "True"
 
       POSTGRES_DB: booking_db
       POSTGRES_USER: ${BOOKING_DB_USER}
@@ -81,11 +83,13 @@ services:
       context: ../../backend/validation_service
       dockerfile: Dockerfile
 
+    command: python manage.py runserver 0.0.0.0:8000
+
     restart: unless-stopped
 
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
-      DEBUG: "False"
+      DEBUG: "True"
 
       POSTGRES_DB: validation_db
       POSTGRES_USER: ${VALIDATION_DB_USER}

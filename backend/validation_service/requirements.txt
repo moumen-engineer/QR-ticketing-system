@@ -5,3 +5,4 @@ qrcode[pil]
 djangorestframework-simplejwt
 gunicorn
 python-dotenv
+requests
