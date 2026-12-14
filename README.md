@@ -1,3 +1,271 @@
-## description
+# Smart Transit & QR Ticketing System
 
-Smart Transit and QR Ticketing System built with PostgreSQL, featuring booking management, unique one-time QR ticket generation, REST API validation, Docker containerization, Jenkins CI/CD, and Kubernetes deployment. 
+DevOps & Cloud Computing final project (Project 2: Smart Transit and QR Ticketing System).
+
+A simplified public-transport ticketing system: passengers book a trip, receive a ticket with a
+unique QR code, and a controller validates the ticket through an API. A ticket can only be used once.
+The project's focus is the DevOps workflow:
+
+```
+Code → GitHub → Jenkins → Automated tests → Docker images → Docker Hub → Kubernetes → Monitoring
+```
+
+## Team
+
+| Student | Role | Main contributions |
+|---|---|---|
+| Abdel Moumen Guezlane (`moumen-engineer`) | Student 1: Application/API & service developer | Booking API, validation service, service-to-service communication |
+| _to complete_ | Student 2: Database & storage engineer | PostgreSQL databases, persistent storage, data model |
+| Houssem | Student 3: Containerization engineer | Dockerfiles, Docker Compose, container networking, React frontend |
+| Chaouche Chams El Houda (`chaouchechamselhouda`) | Student 4: CI/CD engineer | Jenkins pipeline, automated tests, image tagging, Docker Hub |
+| Mohand Karour | Student 5: Kubernetes & monitoring engineer | Kubernetes manifests, deployment, scaling, recovery, monitoring |
+
+> Roles are primary responsibilities, not exclusive ownership. Every member can explain the complete workflow.
+
+## Features
+
+- Passenger registration and login (JWT).
+- Trip search (origin, destination, date) with remaining seats.
+- Booking a trip (simulated payment); a full bus cannot be overbooked.
+- A **unique QR code** per ticket (UUID encoded as a PNG QR image).
+- Ticket validation through the validation API: `VALID`, then `ALREADY_USED` on any reuse, `INVALID` for unknown codes.
+- Every booking and every validation attempt is stored in PostgreSQL.
+- Health endpoint (`/health/`) and Prometheus metrics (`/metrics`) on both services, including **the number of ticket validations by result**.
+
+## Technologies
+
+| Component | Technology |
+|---|---|
+| Booking service (accounts, trips, bookings, QR generation) | Python 3.12, Django, Django REST Framework, `qrcode` |
+| Validation service | Python 3.12, Django REST Framework, `requests` |
+| Databases | PostgreSQL 16 (one database per service) |
+| Frontend | React + Vite, served by nginx (also a reverse proxy to the APIs) |
+| Containers | Docker, Docker Compose |
+| CI/CD | Jenkins (declarative `Jenkinsfile`) |
+| Registry | Docker Hub |
+| Orchestration | Kubernetes (Minikube or k3s) |
+| Monitoring | Prometheus + Grafana (optional extension), container logs, `kubectl` |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    user([Passenger / Controller<br/>browser]) -->|HTTP :8080 / NodePort 30080| fe
+
+    subgraph cluster[Docker Compose network &nbsp;/&nbsp; Kubernetes namespace 'transit']
+        fe[frontend<br/>nginx + React]
+        bs[booking-service<br/>Django REST :8000]
+        vs[validation-service<br/>Django REST :8000]
+        bdb[(booking-db<br/>PostgreSQL + volume/PVC)]
+        vdb[(validation-db<br/>PostgreSQL + volume/PVC)]
+        prom[Prometheus]:::opt
+        graf[Grafana]:::opt
+
+        fe -->|/api/auth, /api/trips, /api/bookings| bs
+        fe -->|/api/validate/| vs
+        vs -->|POST /api/bookings/validate-ticket/&lt;code&gt;/<br/>X-Internal-Token| bs
+        bs --> bdb
+        vs --> vdb
+        prom -.->|scrape /metrics| bs
+        prom -.->|scrape /metrics| vs
+        graf -.-> prom
+    end
+
+    classDef opt stroke-dasharray: 5 5
+```
+
+**Validation flow:** the controller scans or enters a ticket code → `validation-service` checks the format,
+then calls `booking-service` over the internal network with a shared secret (`INTERNAL_TOKEN`). The booking service
+locks the ticket row (`SELECT … FOR UPDATE`), marks it as used and answers `VALID`, `ALREADY_USED` or `INVALID`.
+The validation service stores the attempt in its own database and returns the result.
+
+```mermaid
+flowchart LR
+    dev([Developer]) -->|git push / merge to main| gh[GitHub]
+    gh -->|webhook| j[Jenkins]
+    j --> t[Build + Tests]
+    t -->|tests OK| b[docker build<br/>tag BUILD-COMMIT]
+    b --> r[(Docker Hub)]
+    r --> k[kubectl apply<br/>rolling update]
+    t -->|test fails| x[Pipeline stops<br/>no push, no deploy]
+```
+
+### Repository layout
+
+```
+backend/booking_service/      Booking API (accounts, trips, bookings, QR) + Dockerfile
+backend/validation_service/   Validation API + Dockerfile
+frontend/                     React app + nginx Dockerfile
+infrastructure/docker/        docker-compose.yml, .env.example
+infrastructure/k8s/           Kubernetes manifests + deploy.sh
+infrastructure/monitoring/    Prometheus config, alert rules, Grafana dashboard (shared by Compose and K8s)
+ci/                           Test runner used by Jenkins
+docs/DEMO.md                  Step-by-step demonstration script for the defense
+Jenkinsfile                   CI/CD pipeline
+```
+
+## API
+
+| Method | Path | Service | Auth | Description |
+|---|---|---|---|---|
+| POST | `/api/auth/register/` | booking | – | Create a passenger account |
+| POST | `/api/auth/login/` | booking | – | Get a JWT access token |
+| GET | `/api/trips/?origin=&destination=&date=` | booking | – | Search trips |
+| GET | `/api/trips/<id>/` | booking | – | Trip details |
+| POST | `/api/trips/` | booking | admin | Create a trip |
+| GET / POST | `/api/bookings/` | booking | JWT | List my tickets / book a trip (returns the QR code) |
+| POST | `/api/bookings/validate-ticket/<code>/` | booking | internal token | Internal: consume a ticket |
+| POST | `/api/validate/` | validation | – | Validate a ticket `{"ticket_code": "<uuid>"}` |
+| GET | `/health/`, `/metrics` | both | – | Health check, Prometheus metrics |
+
+## Run locally with Docker Compose
+
+Requirements: Docker with the Compose plugin.
+
+```bash
+cp infrastructure/docker/.env.example infrastructure/docker/.env
+# edit infrastructure/docker/.env and set real values (never commit this file)
+
+docker compose -f infrastructure/docker/docker-compose.yml up -d --build
+docker compose -f infrastructure/docker/docker-compose.yml ps
+
+# demo data: buses, trips for the next 7 days (+ admin if DEMO_ADMIN_* is set)
+docker compose -f infrastructure/docker/docker-compose.yml exec booking-service python manage.py seed_demo
+```
+
+| URL | |
+|---|---|
+| http://localhost:8080 | Web application (change with `FRONTEND_PORT` if 8080 is used by Jenkins) |
+| http://localhost:8001/api/trips/ | Booking service |
+| http://localhost:8002/api/validate/ | Validation service |
+
+What the Compose file provides:
+
+- one service per container, all on the `backend` bridge network, reached **by service name** (`booking-service`, `booking-db`…);
+- official `postgres:16-alpine` images with named volumes (`booking_data`, `validation_data`);
+- configuration only through environment variables from `.env` (no credential in the source code);
+- health checks: services start only when their database is ready; migrations run automatically at start-up.
+
+Optional monitoring: `docker compose -f infrastructure/docker/docker-compose.yml --profile monitoring up -d`
+→ Prometheus on http://localhost:9090, Grafana on http://localhost:3000 (dashboard *QR Ticketing*).
+
+Logs: `docker compose -f infrastructure/docker/docker-compose.yml logs -f validation-service`
+
+Stop: `docker compose -f infrastructure/docker/docker-compose.yml down` (add `-v` to delete the data).
+
+## Tests
+
+```bash
+./ci/run-tests.sh booking_service      # 16 tests: auth, trips, booking, QR, single-use validation, metrics
+./ci/run-tests.sh validation_service   # 9 tests: validation flow with mocked booking service, errors, metrics
+```
+
+The tests run in a `python:3.12-slim` container against SQLite (`DB_ENGINE=sqlite`), so no database is needed.
+They also fail if a model change has no migration (`makemigrations --check`).
+
+## CI/CD with Jenkins
+
+The [`Jenkinsfile`](Jenkinsfile) defines a declarative pipeline, triggered automatically by a GitHub
+webhook on every push (with SCM polling every 5 minutes as a fallback):
+
+| # | Stage | What it does |
+|---|---|---|
+| 1 | Checkout | Clones the repository and computes the image tag `<BUILD_NUMBER>-<short commit>` |
+| 2 | Build | Python syntax check of both services, `npm ci && npm run build` of the frontend |
+| 3 | Test | Runs both Django test suites and the frontend linter in parallel |
+| 4 | Build Docker Images | Builds the 3 custom images |
+| 5 | Tag Images | Tags them `<dockerhub-user>/<image>:<BUILD>-<commit>` and `:latest` |
+| 6 | Push Images | *(main only)* Logs in with Jenkins credentials and pushes to Docker Hub |
+| 7 | Deploy | *(main only)* `infrastructure/k8s/deploy.sh` applies the manifests with the new tag and waits for the rolling update |
+
+If any test fails, the pipeline stops: nothing is pushed and the cluster keeps running the previous version.
+Branches other than `main` (pull requests) run stages 1–5 only.
+
+**Images:** `qr-ticketing-booking-service`, `qr-ticketing-validation-service`, `qr-ticketing-frontend`
+on Docker Hub under the team account: `https://hub.docker.com/r/<dockerhub-user>/<image>/tags`.
+Each image is identified by the build number and Git commit, for example `42-1a2b3c4`, so a running pod can be traced back to its commit.
+
+### Jenkins setup
+
+1. Plugins: *Pipeline*, *Git*, *GitHub*, *Credentials Binding*, *Timestamper*.
+2. The agent needs `docker` and `kubectl`.
+3. Credentials (*Manage Jenkins → Credentials*):
+   - `dockerhub-credentials`: *Username with password*, the Docker Hub user and an access token;
+   - `kubeconfig`: *Secret file*, the kubeconfig of the Minikube/k3s cluster (`kubectl config view --raw --minify`).
+4. Create a *Pipeline* (or *Multibranch Pipeline*) job pointing to this repository, script path `Jenkinsfile`,
+   and enable *GitHub hook trigger for GITScm polling*.
+5. In GitHub: *Settings → Webhooks → Add webhook* with `http://<jenkins-host>:8080/github-webhook/`.
+
+## Kubernetes deployment
+
+All resources live in the `transit` namespace ([`infrastructure/k8s/`](infrastructure/k8s)):
+
+| File | Resources |
+|---|---|
+| `namespace.yaml` | Namespace `transit` |
+| `configmap.yaml` | ConfigMap `transit-config` (non-sensitive configuration) |
+| `secret.example.yaml` | Template of Secret `transit-secret` (the real Secret is created once per cluster, never committed) |
+| `booking-db.yaml`, `validation-db.yaml` | PostgreSQL Deployment + Service + PersistentVolumeClaim (1 Gi each) |
+| `booking-service.yaml`, `validation-service.yaml` | Deployment (health probes, resource limits) + NodePort Service (30081, 30082) |
+| `frontend.yaml` | Deployment + NodePort Service (30080) |
+| `monitoring/` | Optional Prometheus (30090) and Grafana (30030) |
+| `deploy.sh` | Applies everything with a given registry and tag, then waits for the rollouts |
+
+### First deployment (by hand)
+
+```bash
+minikube start            # or k3s / k3d
+
+kubectl apply -f infrastructure/k8s/namespace.yaml
+kubectl -n transit create secret generic transit-secret \
+  --from-literal=DJANGO_SECRET_KEY="$(openssl rand -hex 32)" \
+  --from-literal=INTERNAL_TOKEN="$(openssl rand -hex 32)" \
+  --from-literal=BOOKING_DB_USER=booking_user \
+  --from-literal=BOOKING_DB_PASSWORD="$(openssl rand -hex 16)" \
+  --from-literal=VALIDATION_DB_USER=validation_user \
+  --from-literal=VALIDATION_DB_PASSWORD="$(openssl rand -hex 16)" \
+  --from-literal=GRAFANA_ADMIN_PASSWORD="$(openssl rand -hex 12)"
+
+REGISTRY=<dockerhub-user> TAG=<tag-pushed-by-jenkins> ./infrastructure/k8s/deploy.sh
+# with monitoring:
+MONITORING=true REGISTRY=<dockerhub-user> TAG=<tag> ./infrastructure/k8s/deploy.sh
+
+kubectl -n transit exec deploy/booking-service -- python manage.py seed_demo
+```
+
+Open the application: `minikube service frontend -n transit` (or `http://<node-ip>:30080`).
+
+After that, every merge into `main` redeploys automatically through Jenkins.
+
+### Operations
+
+```bash
+kubectl -n transit get pods,svc,pvc                           # status
+kubectl -n transit logs -f deploy/validation-service          # logs
+kubectl -n transit scale deploy/validation-service --replicas=2   # scaling (stateless service)
+kubectl -n transit delete pod -l app=booking-service          # recovery: the Deployment recreates the pod
+kubectl -n transit rollout history deploy/booking-service     # versions deployed by Jenkins
+kubectl -n transit rollout undo deploy/booking-service        # rollback
+```
+
+See [`docs/DEMO.md`](docs/DEMO.md) for the full demonstration script (successful pipeline, failing test
+that blocks deployment, application update, scaling, pod recovery, monitoring).
+
+## Monitoring
+
+- **Required:** container logs (`docker compose logs`, `kubectl logs`) and Kubernetes status (`kubectl get/describe`), plus `/health/` used by the Docker health checks and the Kubernetes readiness/liveness probes.
+- **Optional extension:** Prometheus scrapes `/metrics` on both services:
+  - `qr_ticket_validations_total{status="VALID|ALREADY_USED|INVALID"}`: number of ticket validations;
+  - `qr_tickets_total{state="used|unused"}`: tickets booked;
+  - `up`: service availability.
+
+  Grafana is provisioned automatically with the *QR Ticketing* dashboard. Alert rules
+  ([`alert-rules.yml`](infrastructure/monitoring/alert-rules.yml)): `ServiceDown` (a service has not answered for 1 minute)
+  and `HighTicketReuseAttempts` (more than 5 already-used tickets presented in 10 minutes).
+
+## Security
+
+- No password, token or key in Git: `.env` and `infrastructure/k8s/secret.yaml` are ignored. Only templates (`.env.example`, `secret.example.yaml`) are committed.
+- Kubernetes Secrets for credentials, Jenkins credentials for Docker Hub and the kubeconfig.
+- Service-to-service calls are authenticated with a shared internal token (constant-time comparison).
+- Application containers run as a non-root user.
