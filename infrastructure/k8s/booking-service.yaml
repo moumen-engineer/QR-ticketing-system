@@ -5,11 +5,16 @@ metadata:
   namespace: transit
 spec:
   replicas: 1
+  revisionHistoryLimit: 5
   selector:
     matchLabels: { app: booking-service }
   template:
     metadata:
-      labels: { app: booking-service }
+      labels: { app: booking-service, tier: backend }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /metrics
+        prometheus.io/port: "8000"
     spec:
       initContainers:
         - name: wait-db
@@ -17,8 +22,7 @@ spec:
           command: ["sh", "-c", "until nc -z booking-db 5432; do echo waiting for db; sleep 2; done"]
       containers:
         - name: booking-service
-          image: hou0p/qr-booking-service:__TAG__
-          command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000"]
+          image: __REGISTRY__/qr-ticketing-booking-service:__TAG__
           ports:
             - containerPort: 8000
           envFrom:
@@ -36,14 +40,16 @@ spec:
               valueFrom: { secretKeyRef: { name: transit-secret, key: DJANGO_SECRET_KEY } }
             - name: INTERNAL_TOKEN
               valueFrom: { secretKeyRef: { name: transit-secret, key: INTERNAL_TOKEN } }
+          # The image entrypoint applies migrations, then starts gunicorn.
           readinessProbe:
-            tcpSocket: { port: 8000 }
+            httpGet: { path: /health/, port: 8000 }
             initialDelaySeconds: 10
             periodSeconds: 5
           livenessProbe:
-            tcpSocket: { port: 8000 }
-            initialDelaySeconds: 30
-            periodSeconds: 10
+            httpGet: { path: /health/, port: 8000 }
+            initialDelaySeconds: 40
+            periodSeconds: 15
+            failureThreshold: 4
           resources:
             requests: { cpu: 50m, memory: 96Mi }
             limits: { cpu: 400m, memory: 384Mi }
