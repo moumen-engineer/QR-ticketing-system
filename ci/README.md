@@ -1,21 +1,8 @@
-# CI/CD - Student 4
+# CI/CD
 
-## Role
-CI/CD Engineer
+- `../Jenkinsfile`: the pipeline (Checkout, Build, Test, Build Docker Images, Tag Images, Push Images, Deploy).
+- `run-tests.sh <booking_service|validation_service>`: runs a service's Django test suite in a
+  `python:3.12-slim` container against SQLite. Used by the Jenkins *Test* stage and runnable locally.
 
-## Responsibilities
-- Configure Jenkins Pipeline.
-- Automate application tests.
-- Build Docker images.
-- Tag Docker images.
-- Push images to Docker Hub.
-- Integrate GitHub with Jenkins.
-
-## Pipeline Stages
-1. Checkout
-2. Build
-3. Test
-4. Build Docker Images
-5. Tag Images
-6. Push Images
-7. Deploy (planned for Week 3)
+See the *CI/CD with Jenkins* section of the main README for the stages, image tagging, credentials
+and Jenkins setup, and `docs/DEMO.md` for the pipeline demonstrations (success, failing test, update).
