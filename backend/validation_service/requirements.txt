@@ -6,3 +6,5 @@ djangorestframework-simplejwt
 gunicorn
 python-dotenv
 requests
+psycopg2-binary
+prometheus-client
