@@ -11,3 +11,13 @@ venv/
 .env
 .env.*
 !.env.example
+
+# Local SQLite database used by CI tests
+*.sqlite3
+
+# Kubernetes secret with real values (only secret.example.yaml is committed)
+infrastructure/k8s/secret.yaml
+
+# Frontend build output
+node_modules/
+dist/
