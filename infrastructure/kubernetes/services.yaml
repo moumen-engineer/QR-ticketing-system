@@ -1,0 +1,129 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking-service
+  namespace: qr-ticketing
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: booking-service
+  template:
+    metadata:
+      labels:
+        app: booking-service
+    spec:
+      containers:
+        - name: booking-service
+          image: qr-ticketing-booking-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          env:
+            - name: DJANGO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: qr-ticketing-secrets
+                  key: DJANGO_SECRET_KEY
+            - name: DEBUG
+              value: "False"
+            - name: POSTGRES_DB
+              value: booking_db
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: qr-ticketing-secrets
+                  key: BOOKING_DB_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qr-ticketing-secrets
+                  key: BOOKING_DB_PASSWORD
+            - name: POSTGRES_HOST
+              value: booking-db
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qr-ticketing-secrets
+                  key: INTERNAL_TOKEN
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: booking-service
+  namespace: qr-ticketing
+spec:
+  selector:
+    app: booking-service
+  ports:
+    - port: 8000
+      targetPort: 8000
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: validation-service
+  namespace: qr-ticketing
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: validation-service
+  template:
+    metadata:
+      labels:
+        app: validation-service
+    spec:
+      containers:
+        - name: validation-service
+          image: qr-ticketing-validation-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          env:
+            - name: DJANGO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: qr-ticketing-secrets
+                  key: DJANGO_SECRET_KEY
+            - name: DEBUG
+              value: "False"
+            - name: POSTGRES_DB
+              value: validation_db
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: qr-ticketing-secrets
+                  key: VALIDATION_DB_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qr-ticketing-secrets
+                  key: VALIDATION_DB_PASSWORD
+            - name: POSTGRES_HOST
+              value: validation-db
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: BOOKING_SERVICE_URL
+              value: http://booking-service:8000
+            - name: INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qr-ticketing-secrets
+                  key: INTERNAL_TOKEN
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: validation-service
+  namespace: qr-ticketing
+spec:
+  selector:
+    app: validation-service
+  ports:
+    - port: 8000
+      targetPort: 8000
+  type: ClusterIP

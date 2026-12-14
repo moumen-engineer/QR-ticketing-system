@@ -1,0 +1,24 @@
+services:
+  booking-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: booking_db
+      POSTGRES_USER: ci_booking_user
+      POSTGRES_PASSWORD: ci_booking_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ci_booking_user -d booking_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  validation-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: validation_db
+      POSTGRES_USER: ci_validation_user
+      POSTGRES_PASSWORD: ci_validation_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ci_validation_user -d validation_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
