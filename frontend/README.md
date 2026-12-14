@@ -1,16 +1,24 @@
-# React + Vite
+# Wayfare frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The React/Vite app provides trip search, account sign-in and registration, bookings, QR tickets, and ticket validation.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+From `frontend`, install dependencies and start Vite:
 
-## React Compiler
+```sh
+npm ci
+npm run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+The Vite development server proxies booking and account requests to `http://localhost:8001` and ticket validation requests to `http://localhost:8002`. Override those addresses with `BOOKING_API_URL` and `VALIDATION_API_URL` if the backend services use different ports. The API prefix can be changed with `VITE_API_URL`.
 
-## Expanding the Oxlint configuration
+## Run the full stack
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+From the repository root, start the services with Docker Compose:
+
+```sh
+docker compose --env-file infrastructure/docker/.env -f infrastructure/docker/docker-compose.yml up --build
+```
+
+Open [http://localhost:8080](http://localhost:8080). The frontend's Nginx server serves the production build and proxies `/api/validate/` to the validation service and other `/api/` requests to the booking service.
