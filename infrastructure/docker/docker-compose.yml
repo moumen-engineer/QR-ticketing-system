@@ -112,6 +112,25 @@ services:
     networks:
       - backend
 
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    depends_on:
+      booking-service:
+        condition: service_started
+      validation-service:
+        condition: service_started
+
+    ports:
+      - "8080:80"
+
+    networks:
+      - backend
+
 volumes:
   booking_data:
   validation_data:
