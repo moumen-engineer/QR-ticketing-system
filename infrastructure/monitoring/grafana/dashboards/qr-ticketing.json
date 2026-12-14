@@ -1,0 +1,40 @@
+{
+  "title": "QR Ticketing",
+  "uid": "qr-ticketing",
+  "schemaVersion": 39,
+  "time": { "from": "now-1h", "to": "now" },
+  "refresh": "15s",
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Services up",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "up", "legendFormat": "{{job}}" }],
+      "fieldConfig": { "defaults": { "mappings": [
+        { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
+      ] } }
+    },
+    {
+      "type": "stat",
+      "title": "Ticket validations by result",
+      "gridPos": { "x": 8, "y": 0, "w": 8, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "qr_ticket_validations_total", "legendFormat": "{{status}}" }]
+    },
+    {
+      "type": "stat",
+      "title": "Tickets booked",
+      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "qr_tickets_total", "legendFormat": "{{state}}" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Validations per 5 minutes",
+      "gridPos": { "x": 0, "y": 6, "w": 24, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "increase(qr_ticket_validations_total[5m])", "legendFormat": "{{status}}" }]
+    }
+  ]
+}

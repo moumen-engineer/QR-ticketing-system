@@ -1,0 +1,19 @@
+# Same file for Docker Compose and Kubernetes: in both environments the
+# services are reachable through their service name on port 8000.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+
+scrape_configs:
+  - job_name: booking-service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["booking-service:8000"]
+
+  - job_name: validation-service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["validation-service:8000"]
