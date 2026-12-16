@@ -1,0 +1,19 @@
+groups:
+  - name: qr-ticketing
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }} for more than 1 minute."
+
+      - alert: HighTicketReuseAttempts
+        expr: increase(qr_ticket_validations_total{status="ALREADY_USED"}[10m]) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many already-used tickets were scanned"
+          description: "More than 5 already-used tickets were presented in the last 10 minutes."

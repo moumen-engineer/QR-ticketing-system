@@ -58,9 +58,12 @@ class ValidateTicketView(APIView):
             )
 
         # 3. Get validation result
-        result = response.json()
+        try:
+            result = response.json()
+        except ValueError:
+            result = {}
 
-        ticket_status = result.get("status")
+        ticket_status = result.get("status") if isinstance(result, dict) else None
 
         if ticket_status not in [
             "VALID",

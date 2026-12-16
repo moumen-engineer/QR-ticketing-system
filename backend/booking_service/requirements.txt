@@ -5,3 +5,5 @@ qrcode[pil]
 djangorestframework-simplejwt
 gunicorn
 python-dotenv
+psycopg2-binary
+prometheus-client
