@@ -16,7 +16,7 @@ Code → GitHub → Jenkins → Automated tests → Docker images → Docker Hub
 |---|---|---|
 | Abdel Moumen Guezlane (`moumen-engineer`) | Student 1: Application/API & service developer | Booking API, validation service, service-to-service communication |
 | _to complete_ | Student 2: Database & storage engineer | PostgreSQL databases, persistent storage, data model |
-| Houssem | Student 3: Containerization engineer | Dockerfiles, Docker Compose, container networking, React frontend |
+| Belaid Houssem Eddine (houssem0p)| Student 3: Containerization engineer | Dockerfiles, Docker Compose, container networking, React frontend |
 | Chaouche Chams El Houda (`chaouchechamselhouda`) | Student 4: CI/CD engineer | Jenkins pipeline, automated tests, image tagging, Docker Hub |
 | Mohand Karour | Student 5: Kubernetes & monitoring engineer | Kubernetes manifests, deployment, scaling, recovery, monitoring |
 
