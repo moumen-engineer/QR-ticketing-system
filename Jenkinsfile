@@ -1,21 +1,9 @@
-// CI/CD pipeline of the QR ticketing system.
-//
-// Every push runs Checkout -> Build -> Test -> Build Docker Images -> Tag Images.
-// On the main branch the pipeline also pushes the images to Docker Hub and
-// deploys them to Kubernetes. Any failing test stops the pipeline, so nothing
-// is pushed or deployed.
-//
-// Jenkins credentials used (never stored in Git):
-//   dockerhub-credentials  Username/password  Docker Hub user + access token
-//   kubeconfig             Secret file        kubeconfig of the Minikube/k3s cluster
-//
-// Jenkins agent requirements: docker, kubectl.
-
+// CI/CD pipeline of the QR ticketing system (Windows Jenkins agent).
+// Agent requirements: git, docker (Docker Desktop), kubectl, PowerShell.
+// Credentials: dockerhub-credentials (user + token), kubeconfig (secret file).
 pipeline {
     agent any
 
-    // Start automatically on every push (GitHub webhook -> /github-webhook/).
-    // Polling is a fallback when Jenkins is not reachable from GitHub.
     triggers {
         githubPush()
         pollSCM('H/5 * * * *')
@@ -35,13 +23,11 @@ pipeline {
     }
 
     stages {
-
         stage('Checkout') {
             steps {
                 checkout scm
                 script {
-                    // Image version = Jenkins build number + Git commit, e.g. "42-1a2b3c4".
-                    env.GIT_SHORT = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
+                    env.GIT_SHORT = bat(script: '@git rev-parse --short=7 HEAD', returnStdout: true).trim()
                     env.IMAGE_TAG = "${env.BUILD_NUMBER}-${env.GIT_SHORT}"
                     def branch = env.BRANCH_NAME ?: env.GIT_BRANCH ?: ''
                     env.IS_MAIN = (branch == 'main' || branch == 'origin/main').toString()
@@ -51,23 +37,10 @@ pipeline {
         }
 
         stage('Build') {
-            parallel {
-                stage('Backend') {
-                    steps {
-                        // Syntax check of every Python module.
-                        sh 'python3 -m compileall -q backend/booking_service backend/validation_service'
-                    }
-                }
-                stage('Frontend') {
-                    steps {
-                        sh '''
-                            docker run --rm \
-                                -v "$WORKSPACE/frontend:/app" -w /app \
-                                node:22-alpine \
-                                sh -c "npm ci --no-audit --no-fund && npm run build"
-                        '''
-                    }
-                }
+            steps {
+                // Syntax check of both services, then install and build the frontend.
+                bat 'docker run --rm -v "%WORKSPACE%/backend:/src" python:3.12-slim python -m compileall -q /src'
+                bat 'docker build --target build -t qr-frontend-ci:%IMAGE_TAG% frontend'
             }
         }
 
@@ -75,22 +48,17 @@ pipeline {
             parallel {
                 stage('Booking service') {
                     steps {
-                        sh './ci/run-tests.sh booking_service'
+                        bat 'docker run --rm -v "%WORKSPACE%/backend/booking_service:/app" -w /app -e DB_ENGINE=sqlite -e DJANGO_SECRET_KEY=ci-only-insecure-key -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim sh -c "pip install -q --retries 10 --timeout 120 -r requirements.txt && python manage.py makemigrations --check --dry-run && python manage.py test --noinput -v 2"'
                     }
                 }
                 stage('Validation service') {
                     steps {
-                        sh './ci/run-tests.sh validation_service'
+                        bat 'docker run --rm -v "%WORKSPACE%/backend/validation_service:/app" -w /app -e DB_ENGINE=sqlite -e DJANGO_SECRET_KEY=ci-only-insecure-key -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim sh -c "pip install -q --retries 10 --timeout 120 -r requirements.txt && python manage.py makemigrations --check --dry-run && python manage.py test --noinput -v 2"'
                     }
                 }
                 stage('Frontend lint') {
                     steps {
-                        sh '''
-                            docker run --rm \
-                                -v "$WORKSPACE/frontend:/app" -w /app \
-                                node:22-alpine \
-                                sh -c "npm run lint"
-                        '''
+                        bat 'docker run --rm qr-frontend-ci:%IMAGE_TAG% npm run lint'
                     }
                 }
             }
@@ -98,26 +66,21 @@ pipeline {
 
         stage('Build Docker Images') {
             steps {
-                sh '''
-                    docker build -t $BOOKING_IMAGE:$IMAGE_TAG    backend/booking_service
-                    docker build -t $VALIDATION_IMAGE:$IMAGE_TAG backend/validation_service
-                    docker build -t $FRONTEND_IMAGE:$IMAGE_TAG   frontend
-                '''
+                bat 'docker build -t %BOOKING_IMAGE%:%IMAGE_TAG% backend/booking_service'
+                bat 'docker build -t %VALIDATION_IMAGE%:%IMAGE_TAG% backend/validation_service'
+                bat 'docker build -t %FRONTEND_IMAGE%:%IMAGE_TAG% frontend'
             }
         }
 
         stage('Tag Images') {
             steps {
-                withCredentials([usernamePassword(
-                    credentialsId: 'dockerhub-credentials',
-                    usernameVariable: 'DOCKERHUB_USER',
-                    passwordVariable: 'DOCKERHUB_TOKEN'
-                )]) {
-                    sh '''
-                        for image in $BOOKING_IMAGE $VALIDATION_IMAGE $FRONTEND_IMAGE; do
-                            docker tag $image:$IMAGE_TAG $DOCKERHUB_USER/$image:$IMAGE_TAG
-                            docker tag $image:$IMAGE_TAG $DOCKERHUB_USER/$image:latest
-                        done
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_TOKEN')]) {
+                    bat '''
+                        for %%i in (%BOOKING_IMAGE% %VALIDATION_IMAGE% %FRONTEND_IMAGE%) do (
+                            docker tag %%i:%IMAGE_TAG% %DOCKERHUB_USER%/%%i:%IMAGE_TAG% || exit /b 1
+                            docker tag %%i:%IMAGE_TAG% %DOCKERHUB_USER%/%%i:latest || exit /b 1
+                        )
                     '''
                 }
             }
@@ -126,22 +89,19 @@ pipeline {
         stage('Push Images') {
             when { environment name: 'IS_MAIN', value: 'true' }
             steps {
-                withCredentials([usernamePassword(
-                    credentialsId: 'dockerhub-credentials',
-                    usernameVariable: 'DOCKERHUB_USER',
-                    passwordVariable: 'DOCKERHUB_TOKEN'
-                )]) {
-                    sh '''
-                        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin
-                        for image in $BOOKING_IMAGE $VALIDATION_IMAGE $FRONTEND_IMAGE; do
-                            docker push $DOCKERHUB_USER/$image:$IMAGE_TAG
-                            docker push $DOCKERHUB_USER/$image:latest
-                        done
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_TOKEN')]) {
+                    bat 'echo %DOCKERHUB_TOKEN%| docker login -u %DOCKERHUB_USER% --password-stdin'
+                    bat '''
+                        for %%i in (%BOOKING_IMAGE% %VALIDATION_IMAGE% %FRONTEND_IMAGE%) do (
+                            docker push %DOCKERHUB_USER%/%%i:%IMAGE_TAG% || exit /b 1
+                            docker push %DOCKERHUB_USER%/%%i:latest || exit /b 1
+                        )
                     '''
                 }
             }
             post {
-                always { sh 'docker logout || true' }
+                always { bat 'docker logout' }
             }
         }
 
@@ -149,35 +109,21 @@ pipeline {
             when { environment name: 'IS_MAIN', value: 'true' }
             steps {
                 withCredentials([
-                    usernamePassword(
-                        credentialsId: 'dockerhub-credentials',
-                        usernameVariable: 'DOCKERHUB_USER',
-                        passwordVariable: 'DOCKERHUB_TOKEN'
-                    ),
+                    usernamePassword(credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER', passwordVariable: 'DOCKERHUB_TOKEN'),
                     file(credentialsId: 'kubeconfig', variable: 'KUBECONFIG')
                 ]) {
-                    // Applies every manifest with the new image tag, then waits
-                    // for the rolling update; a failed rollout fails the build.
-                    sh 'REGISTRY="$DOCKERHUB_USER" TAG="$IMAGE_TAG" ./infrastructure/k8s/deploy.sh'
+                    bat 'powershell -NoProfile -ExecutionPolicy Bypass -File infrastructure/k8s/deploy.ps1'
                 }
             }
         }
     }
 
     post {
-        success {
-            echo "Pipeline succeeded - images tagged ${env.IMAGE_TAG}."
-        }
-        failure {
-            echo 'Pipeline failed - images were not pushed and nothing was deployed.'
-        }
+        success { echo "Pipeline succeeded - images tagged ${env.IMAGE_TAG}." }
+        failure { echo 'Pipeline failed - check the first red stage.' }
         always {
-            // Free disk space on the agent: remove the images built by this run.
-            sh '''
-                docker image ls --format "{{.Repository}}:{{.Tag}}" \
-                    | grep -E "(qr-ticketing-(booking-service|validation-service|frontend)):${IMAGE_TAG:-none}$" \
-                    | xargs -r docker rmi || true
-            '''
+            bat 'docker rmi qr-frontend-ci:%IMAGE_TAG% %BOOKING_IMAGE%:%IMAGE_TAG% %VALIDATION_IMAGE%:%IMAGE_TAG% %FRONTEND_IMAGE%:%IMAGE_TAG% || exit /b 0'
         }
     }
 }
