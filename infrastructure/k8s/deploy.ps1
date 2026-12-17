@@ -6,7 +6,10 @@ if (-not $env:DOCKERHUB_USER -or -not $env:IMAGE_TAG) {
 
 function Invoke-Kubectl {
     & kubectl @args
-    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: kubectl $args"; exit 1 }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ERROR: kubectl $($args -join ' ')"
+        exit 1
+    }
 }
 
 $dir = $PSScriptRoot
@@ -25,4 +28,7 @@ foreach ($name in "booking-service", "validation-service", "frontend") {
 foreach ($name in "booking-db", "validation-db", "booking-service", "validation-service", "frontend") {
     Invoke-Kubectl -n transit rollout status "deployment/$name" --timeout=300s
 }
-Invoke-Kubectl -n transit get deployments,pods,services -o wide
+
+Invoke-Kubectl -n transit get deployments -o wide
+Invoke-Kubectl -n transit get pods -o wide
+Invoke-Kubectl -n transit get services -o wide
