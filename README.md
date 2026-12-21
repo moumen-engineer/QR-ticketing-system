@@ -316,6 +316,10 @@ that blocks deployment, application update, scaling, pod recovery, monitoring).
 ![Jenkins pipeline](docs/screenshots/jenkins-pipeline-success.jpg)
 Successful Jenkins pipeline (build #4, Windows agent): Checkout → Build → Test (booking, validation, frontend lint in parallel) → Build Docker Images → Tag Images → Push Images → Deploy, images tagged `4-71fda47`.
 
+![Jenkins failed build](docs/screenshots/jenkins-pipeline-failed-deploy.jpg)
+Failed Jenkins pipeline (build #3, commit `bd0d863`): the *Deploy* stage failed in `deploy.ps1`, so the build is marked as failed.
+The script was fixed in commit `71fda47` and the next build (#4 above) deployed successfully.
+
 | | |
 |---|---|
 | ![Ticket with QR code](docs/screenshots/ticket-qr.png) <br/> Ticket with its unique QR code | ![Valid ticket](docs/screenshots/ticket-valid.png) <br/> First validation: `VALID` |
