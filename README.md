@@ -99,7 +99,7 @@ frontend/                     React app + nginx Dockerfile
 infrastructure/docker/        docker-compose.yml, .env.example
 infrastructure/k8s/           Kubernetes manifests + deploy.sh
 infrastructure/monitoring/    Prometheus config, alert rules, Grafana dashboard (shared by Compose and K8s)
-ci/                           Test runner used by Jenkins
+ci/                           Local test runner (same commands as the Jenkins Test stage)
 docs/DEMO.md                  Step-by-step demonstration script for the defense
 docs/screenshots/             Screenshots of the demonstration
 Jenkinsfile                   CI/CD pipeline
@@ -165,9 +165,15 @@ Stop: `docker compose -f infrastructure/docker/docker-compose.yml down` (add `-v
 
 ## Tests
 
+The Jenkins *Test* stage runs its `docker run` commands directly from the `Jenkinsfile` (Windows `bat` steps).
+`ci/run-tests.sh` runs exactly the same commands locally (Linux/macOS, or Git Bash on Windows):
+
 ```bash
 ./ci/run-tests.sh booking_service      # 16 tests: auth, trips, booking, QR, single-use validation, metrics
 ./ci/run-tests.sh validation_service   # 9 tests: validation flow with mocked booking service, errors, metrics
+
+# frontend linter, as in the "Frontend lint" stage
+docker build --target build -t qr-frontend-ci frontend && docker run --rm qr-frontend-ci npm run lint
 ```
 
 The tests run in a `python:3.12-slim` container against SQLite (`DB_ENGINE=sqlite`), so no database is needed.
@@ -207,12 +213,18 @@ Each image is identified by the build number and Git commit, for example `42-1a2
 2. The pipeline runs on a **Windows agent** (`bat` steps): it needs `git`, Docker Desktop, `kubectl` and PowerShell.
    Builds and tests run inside containers, so Python and Node.js are not needed on the agent.
    (`infrastructure/k8s/deploy.sh` is the equivalent of `deploy.ps1` for Linux/macOS, used for manual deployments.)
-3. Credentials (*Manage Jenkins → Credentials*):
-   - `dockerhub-credentials`: *Username with password*, the Docker Hub user and an access token;
-   - `kubeconfig`: *Secret file*, the kubeconfig of the Minikube/k3s cluster (`kubectl config view --raw --minify`).
-4. Create a *Pipeline* (or *Multibranch Pipeline*) job pointing to this repository, script path `Jenkinsfile`,
-   and enable *GitHub hook trigger for GITScm polling*.
-5. In GitHub: *Settings → Webhooks → Add webhook* with `http://<jenkins-host>:8080/github-webhook/`.
+3. Credentials (*Manage Jenkins → Credentials*), with exactly these IDs (used in the `Jenkinsfile`):
+   - `dockerhub-credentials`: *Username with password*: user `hou0p` and a Docker Hub access token.
+     The user name is also the image prefix (`hou0p/<image>`) and the registry used by `deploy.ps1`;
+   - `kubeconfig`: *Secret file*: a self-contained kubeconfig of the Minikube/k3s cluster, with the certificates embedded:
+     `kubectl config view --raw --minify --flatten > kubeconfig-jenkins.yaml`.
+     Its `server:` address must be reachable from the Jenkins agent.
+4. Create a *Pipeline* job: *Pipeline script from SCM*, Git URL of this repository, branch `*/main`, script path `Jenkinsfile`.
+   Check *GitHub hook trigger for GITScm polling*. (With a *Multibranch Pipeline*, `BRANCH_NAME` is used instead and
+   only the `main` branch pushes and deploys.)
+5. Before the first build, create the Kubernetes Secret `transit-secret` once (see below): `deploy.ps1` stops if it is missing.
+6. In GitHub: *Settings → Webhooks → Add webhook* with `http://<jenkins-host>:8080/github-webhook/`, content type `application/json`.
+   If Jenkins is not reachable from the Internet (local machine), the `pollSCM` trigger checks GitHub every 5 minutes instead.
 
 ## Kubernetes deployment
 
@@ -244,16 +256,27 @@ kubectl -n transit create secret generic transit-secret \
   --from-literal=VALIDATION_DB_PASSWORD="$(openssl rand -hex 16)" \
   --from-literal=GRAFANA_ADMIN_PASSWORD="$(openssl rand -hex 12)"
 
+# Linux/macOS
 REGISTRY=hou0p TAG=<tag-pushed-by-jenkins> ./infrastructure/k8s/deploy.sh
-# with monitoring:
+# with monitoring (Prometheus + Grafana; only deploy.sh installs them):
 MONITORING=true REGISTRY=hou0p TAG=<tag> ./infrastructure/k8s/deploy.sh
+```
 
+On Windows, the same script as the Jenkins *Deploy* stage (same variables as in the pipeline):
+
+```powershell
+$env:DOCKERHUB_USER = "hou0p"; $env:IMAGE_TAG = "<tag-pushed-by-jenkins>"
+powershell -NoProfile -ExecutionPolicy Bypass -File infrastructure/k8s/deploy.ps1
+```
+
+```bash
 kubectl -n transit exec deploy/booking-service -- python manage.py seed_demo
 ```
 
 Open the application: `minikube service frontend -n transit` (or `http://<node-ip>:30080`).
 
-After that, every merge into `main` redeploys automatically through Jenkins.
+After that, every merge into `main` redeploys automatically through Jenkins: `deploy.ps1` updates the three application
+Deployments with the new tag `<BUILD>-<commit>`. The databases, the Secret and the optional monitoring are kept as they are.
 
 ### Operations
 
