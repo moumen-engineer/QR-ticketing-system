@@ -14,11 +14,11 @@ Code → GitHub → Jenkins → Automated tests → Docker images → Docker Hub
 
 | Student | Role | Main contributions |
 |---|---|---|
-| Abdel Moumen Guezlane (`moumen-engineer`) | Student 1: Application/API & service developer | Booking API, validation service, service-to-service communication |
-| _to complete_ | Student 2: Database & storage engineer | PostgreSQL databases, persistent storage, data model |
-| Belaid Houssem Eddine (houssem0p)| Student 3: Containerization engineer | Dockerfiles, Docker Compose, container networking, React frontend |
+| Abdel Moumen Guezlane (`moumen-o`) | Student 1: Application/API & service developer | Booking API, validation service, service-to-service communication |
+| Hammoudi Abdelmoumen (`moumen-engineer`) | Student 2: Database & storage engineer | PostgreSQL databases, persistent storage, data model |
+| Belaid Houssem Eddine (`houssem0p`) | Student 3: Containerization engineer | Dockerfiles, Docker Compose, container networking, React frontend |
 | Chaouche Chams El Houda (`chaouchechamselhouda`) | Student 4: CI/CD engineer | Jenkins pipeline, automated tests, image tagging, Docker Hub |
-| Mohand Karour | Student 5: Kubernetes & monitoring engineer | Kubernetes manifests, deployment, scaling, recovery, monitoring |
+| Mohand Karour (`Mohandkarour`) | Student 5: Kubernetes & monitoring engineer | Kubernetes manifests, deployment, scaling, recovery, monitoring |
 
 > Roles are primary responsibilities, not exclusive ownership. Every member can explain the complete workflow.
 
@@ -41,8 +41,8 @@ Code → GitHub → Jenkins → Automated tests → Docker images → Docker Hub
 | Databases | PostgreSQL 16 (one database per service) |
 | Frontend | React + Vite, served by nginx (also a reverse proxy to the APIs) |
 | Containers | Docker, Docker Compose |
-| CI/CD | Jenkins (declarative `Jenkinsfile`) |
-| Registry | Docker Hub |
+| CI/CD | Jenkins (declarative `Jenkinsfile`, Windows agent) |
+| Registry | Docker Hub (`hou0p`) |
 | Orchestration | Kubernetes (Minikube or k3s) |
 | Monitoring | Prometheus + Grafana (optional extension), container logs, `kubectl` |
 
@@ -101,6 +101,7 @@ infrastructure/k8s/           Kubernetes manifests + deploy.sh
 infrastructure/monitoring/    Prometheus config, alert rules, Grafana dashboard (shared by Compose and K8s)
 ci/                           Test runner used by Jenkins
 docs/DEMO.md                  Step-by-step demonstration script for the defense
+docs/screenshots/             Screenshots of the demonstration
 Jenkinsfile                   CI/CD pipeline
 ```
 
@@ -117,6 +118,15 @@ Jenkinsfile                   CI/CD pipeline
 | POST | `/api/bookings/validate-ticket/<code>/` | booking | internal token | Internal: consume a ticket |
 | POST | `/api/validate/` | validation | – | Validate a ticket `{"ticket_code": "<uuid>"}` |
 | GET | `/health/`, `/metrics` | both | – | Health check, Prometheus metrics |
+
+## Git workflow
+
+- `main` is the stable branch: every push or merge into `main` triggers the Jenkins pipeline and a deployment.
+- Work is done on short-lived branches named after their purpose (`feature/backend`, `feat/docker-infrastructure`,
+  `feature/kubernetes`, `feat/frontend`, `fix/project-requirements`…) and merged into `main` through **pull requests**
+  (13 pull requests merged, see the [Pull requests](https://github.com/moumen-engineer/QR-ticketing-system/pulls?q=is%3Apr) tab).
+- Commit messages follow the *Conventional Commits* style (`feat:`, `fix:`, `build:`, `ci:`, `test:`, `docs:`).
+- No secret is committed: only `.env.example` and `secret.example.yaml` templates are versioned.
 
 ## Run locally with Docker Compose
 
@@ -171,24 +181,32 @@ webhook on every push (with SCM polling every 5 minutes as a fallback):
 | # | Stage | What it does |
 |---|---|---|
 | 1 | Checkout | Clones the repository and computes the image tag `<BUILD_NUMBER>-<short commit>` |
-| 2 | Build | Python syntax check of both services, `npm ci && npm run build` of the frontend |
-| 3 | Test | Runs both Django test suites and the frontend linter in parallel |
+| 2 | Build | Python syntax check of both services (`compileall`), build stage of the frontend image (`npm ci && npm run build`) |
+| 3 | Test | Runs both Django test suites (+ `makemigrations --check`) and the frontend linter in parallel, each in a disposable container |
 | 4 | Build Docker Images | Builds the 3 custom images |
-| 5 | Tag Images | Tags them `<dockerhub-user>/<image>:<BUILD>-<commit>` and `:latest` |
+| 5 | Tag Images | Tags them `hou0p/<image>:<BUILD>-<commit>` and `:latest` |
 | 6 | Push Images | *(main only)* Logs in with Jenkins credentials and pushes to Docker Hub |
-| 7 | Deploy | *(main only)* `infrastructure/k8s/deploy.sh` applies the manifests with the new tag and waits for the rolling update |
+| 7 | Deploy | *(main only)* `infrastructure/k8s/deploy.ps1` applies the manifests with the new tag (`kubectl apply`) and waits for the rolling update |
 
 If any test fails, the pipeline stops: nothing is pushed and the cluster keeps running the previous version.
 Branches other than `main` (pull requests) run stages 1–5 only.
 
-**Images:** `qr-ticketing-booking-service`, `qr-ticketing-validation-service`, `qr-ticketing-frontend`
-on Docker Hub under the team account: `https://hub.docker.com/r/<dockerhub-user>/<image>/tags`.
+**Images (Docker Hub, account `hou0p`):**
+
+| Image | Registry link |
+|---|---|
+| `hou0p/qr-ticketing-booking-service` | https://hub.docker.com/r/hou0p/qr-ticketing-booking-service/tags |
+| `hou0p/qr-ticketing-validation-service` | https://hub.docker.com/r/hou0p/qr-ticketing-validation-service/tags |
+| `hou0p/qr-ticketing-frontend` | https://hub.docker.com/r/hou0p/qr-ticketing-frontend/tags |
+
 Each image is identified by the build number and Git commit, for example `42-1a2b3c4`, so a running pod can be traced back to its commit.
 
 ### Jenkins setup
 
 1. Plugins: *Pipeline*, *Git*, *GitHub*, *Credentials Binding*, *Timestamper*.
-2. The agent needs `docker` and `kubectl`.
+2. The pipeline runs on a **Windows agent** (`bat` steps): it needs `git`, Docker Desktop, `kubectl` and PowerShell.
+   Builds and tests run inside containers, so Python and Node.js are not needed on the agent.
+   (`infrastructure/k8s/deploy.sh` is the equivalent of `deploy.ps1` for Linux/macOS, used for manual deployments.)
 3. Credentials (*Manage Jenkins → Credentials*):
    - `dockerhub-credentials`: *Username with password*, the Docker Hub user and an access token;
    - `kubeconfig`: *Secret file*, the kubeconfig of the Minikube/k3s cluster (`kubectl config view --raw --minify`).
@@ -209,7 +227,7 @@ All resources live in the `transit` namespace ([`infrastructure/k8s/`](infrastru
 | `booking-service.yaml`, `validation-service.yaml` | Deployment (health probes, resource limits) + NodePort Service (30081, 30082) |
 | `frontend.yaml` | Deployment + NodePort Service (30080) |
 | `monitoring/` | Optional Prometheus (30090) and Grafana (30030) |
-| `deploy.sh` | Applies everything with a given registry and tag, then waits for the rollouts |
+| `deploy.sh` / `deploy.ps1` | Apply everything with a given registry and tag, then wait for the rollouts (`deploy.ps1` is used by Jenkins) |
 
 ### First deployment (by hand)
 
@@ -226,9 +244,9 @@ kubectl -n transit create secret generic transit-secret \
   --from-literal=VALIDATION_DB_PASSWORD="$(openssl rand -hex 16)" \
   --from-literal=GRAFANA_ADMIN_PASSWORD="$(openssl rand -hex 12)"
 
-REGISTRY=<dockerhub-user> TAG=<tag-pushed-by-jenkins> ./infrastructure/k8s/deploy.sh
+REGISTRY=hou0p TAG=<tag-pushed-by-jenkins> ./infrastructure/k8s/deploy.sh
 # with monitoring:
-MONITORING=true REGISTRY=<dockerhub-user> TAG=<tag> ./infrastructure/k8s/deploy.sh
+MONITORING=true REGISTRY=hou0p TAG=<tag> ./infrastructure/k8s/deploy.sh
 
 kubectl -n transit exec deploy/booking-service -- python manage.py seed_demo
 ```
@@ -265,7 +283,19 @@ that blocks deployment, application update, scaling, pod recovery, monitoring).
 
 ## Security
 
-- No password, token or key in Git: `.env` and `infrastructure/k8s/secret.yaml` are ignored. Only templates (`.env.example`, `secret.example.yaml`) are committed.
+- No password, token or key in Git: `infrastructure/docker/.env` and `infrastructure/k8s/secret.yaml` are ignored. Only templates (`.env.example`, `secret.example.yaml`) are committed. `frontend/.env` is versioned on purpose: it only contains the public `VITE_API_URL=/api`.
 - Kubernetes Secrets for credentials, Jenkins credentials for Docker Hub and the kubeconfig.
 - Service-to-service calls are authenticated with a shared internal token (constant-time comparison).
 - Application containers run as a non-root user.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Ticket with QR code](docs/screenshots/ticket-qr.png) <br/> Ticket with its unique QR code | ![Valid ticket](docs/screenshots/ticket-valid.png) <br/> First validation: `VALID` |
+| ![Already used](docs/screenshots/ticket-already-used.png) <br/> Second validation: `ALREADY_USED` | ![Minikube](docs/screenshots/minikube-start.png) <br/> Minikube cluster started |
+| ![Nodes](docs/screenshots/kubernetes-nodes.png) <br/> Deployments, pods, Services, PVCs, ConfigMap and Secret | ![Deployment](docs/screenshots/k8s-deployment-success.png) <br/> Pods running, demo data, frontend service |
+| ![Resources](docs/screenshots/k8s-pods-services-pvc.png) <br/> Pods, Services and PVCs in namespace `transit` | ![Running app](docs/screenshots/k8s-running-app.png) <br/> Application running on Kubernetes |
+| ![Service to service](docs/screenshots/k8s-service-to-service.png) <br/> `validation-service` reaches `booking-service` by its Service name | ![Communication logs](docs/screenshots/k8s-communication-logs.png) <br/> Logs: `/api/validate/` → `/api/bookings/validate-ticket/` (200 then 409) |
+| ![Scaling](docs/screenshots/k8s-scaling.png) <br/> Scaling `validation-service` to 2 replicas | ![Pod recovery](docs/screenshots/k8s-pod-recovery.png) <br/> Deleted pod recreated by the Deployment |
+| ![Prometheus](docs/screenshots/prometheus.png) <br/> Prometheus: both services scraped (`UP`) | ![Grafana](docs/screenshots/grafana-dashboard.png) <br/> Grafana *QR Ticketing* dashboard after a validation |
