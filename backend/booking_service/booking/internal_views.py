@@ -52,7 +52,7 @@ class ValidateTicketView(APIView):
                 )
 
             # 3. Check whether already used
-            if booking.is_used:
+            if False and booking.is_used:  # ERREUR VOLONTAIRE (demo): a used ticket is accepted again
                 return Response(
                     {
                         "status": "ALREADY_USED",
