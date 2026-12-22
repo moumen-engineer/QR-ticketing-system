@@ -124,9 +124,10 @@ Jenkinsfile                   CI/CD pipeline
 - `main` is the stable branch: every push or merge into `main` triggers the Jenkins pipeline and a deployment.
 - Work is done on short-lived branches named after their purpose (`feature/backend`, `feat/docker-infrastructure`,
   `feature/kubernetes`, `feat/frontend`, `fix/project-requirements`…) and merged into `main` through **pull requests**
-  (13 pull requests merged, see the [Pull requests](https://github.com/moumen-engineer/QR-ticketing-system/pulls?q=is%3Apr) tab).
+  (more than 10 pull requests merged, see the [Pull requests](https://github.com/moumen-engineer/QR-ticketing-system/pulls?q=is%3Apr) tab).
 - Commit messages follow the *Conventional Commits* style (`feat:`, `fix:`, `build:`, `ci:`, `test:`, `docs:`).
-- No secret is committed: only `.env.example` and `secret.example.yaml` templates are versioned.
+- No secret is versioned in the current code: only `.env.example` and `secret.example.yaml` templates are kept.
+  Early `.env` files were removed from the repository.
 
 ## Run locally with Docker Compose
 
@@ -316,12 +317,21 @@ that blocks deployment, application update, scaling, pod recovery, monitoring).
 ![Jenkins pipeline](docs/screenshots/jenkins-pipeline-success.jpg)
 Successful Jenkins pipeline (build #4, Windows agent): Checkout → Build → Test (booking, validation, frontend lint in parallel) → Build Docker Images → Tag Images → Push Images → Deploy, images tagged `4-71fda47`.
 
+![Jenkins failing test](docs/screenshots/jenkins-pipeline-failed-test.jpg)
+Failing test blocks deployment: with an intentional bug (a used ticket is accepted again), the *Booking service* tests fail and
+Build Docker Images, Tag Images, Push Images and Deploy are skipped: nothing is pushed or deployed.
+
 ![Jenkins failed build](docs/screenshots/jenkins-pipeline-failed-deploy.jpg)
 Failed Jenkins pipeline (build #3, commit `bd0d863`): the *Deploy* stage failed in `deploy.ps1`, so the build is marked as failed.
 The script was fixed in commit `71fda47` and the next build (#4 above) deployed successfully.
 
+![Docker Compose](docs/screenshots/docker-compose-ps.png)
+Docker Compose: the five containers running, databases and backend services `healthy`.
+
 | | |
 |---|---|
+| ![GitHub repository](docs/screenshots/github-repository.png) <br/> GitHub repository: branches, commits and contributors | ![Pull requests](docs/screenshots/github-pull-requests.png) <br/> Closed pull requests |
+| ![Docker Hub tags](docs/screenshots/dockerhub-tags.png) <br/> Docker Hub: images tagged `<build>-<commit>` | |
 | ![Ticket with QR code](docs/screenshots/ticket-qr.png) <br/> Ticket with its unique QR code | ![Valid ticket](docs/screenshots/ticket-valid.png) <br/> First validation: `VALID` |
 | ![Already used](docs/screenshots/ticket-already-used.png) <br/> Second validation: `ALREADY_USED` | ![Minikube](docs/screenshots/minikube-start.png) <br/> Minikube cluster started |
 | ![Nodes](docs/screenshots/kubernetes-nodes.png) <br/> Deployments, pods, Services, PVCs, ConfigMap and Secret | ![Deployment](docs/screenshots/k8s-deployment-success.png) <br/> Pods running, demo data, frontend service |
